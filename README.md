@@ -10,6 +10,7 @@
 
 - **Live status.** The mascot walks while Claude works, waves when it needs you and sleeps when it's idle. The status pill shows the current tool and file, elapsed time, cost, lines changed (+/−), permission mode, the PR and its checks, and a context-window meter along the bottom.
 - **Ticker.** Claude's latest message scrolls under the status, so you can follow along from another window.
+- **Peek from anywhere.** In any other app, tap the mascot in the Control Strip to bring up the full bar for your sessions, as if you were in the chat. It starts on the session that needs you most, sends keys to it through tmux (or brings it forward if it isn't in tmux), lets you switch sessions from the sessions page, and ↗ jumps to it. It closes with ✕ or when you switch app. Scripts and hotkey tools can open it too: post the distributed notification `local.claudetouchbar.peek`.
 - **Alerts from any app.** When any session wants approval, asks a question, finishes a plan or completes a long task, the bar pops up with buttons that act on that session.
 
   ![Approval alert](docs/alert.png)

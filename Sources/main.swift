@@ -1303,6 +1303,10 @@ final class Controller: NSObject, NSTouchBarDelegate {
     private var sessions: [Session] = []
     private var current: Session?          // the session you're looking at
     private var currentIsFront = false     // its app is in front
+    // Peek: the bar opened from the Control Strip while no Claude chat is in front.
+    private var peeking = false
+    private var peekTTY: String?           // session being peeked at (nil = best guess)
+    private var peekFront: String?         // app that was in front when the peek started
     private var tappedAt: [String: Double] = [:]
     private var lastKinds: [String: Status.Kind] = [:]
     private var modePendingAt: [String: Double] = [:]
@@ -1408,6 +1412,9 @@ final class Controller: NSObject, NSTouchBarDelegate {
 
         installControlStripButton()
         installMenuBarItem()
+        // Lets scripts and hotkey tools open the peek: post "local.claudetouchbar.peek".
+        DistributedNotificationCenter.default().addObserver(forName: .init("local.claudetouchbar.peek"),
+                                                            object: nil, queue: .main) { [weak self] _ in self?.startPeek() }
 
         Timer.scheduledTimer(withTimeInterval: Demo.tourStart == nil ? 1.0 : 0.2, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.animate() }
@@ -1416,10 +1423,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
 
     private func installControlStripButton() {
         let item = NSCustomTouchBarItem(identifier: trayID)
-        let button = ActionButton(background: Palette.orangeDeep) { [weak self] in
-            self?.page = .main
-            self?.present(force: true)
-        }
+        let button = ActionButton(background: Palette.orangeDeep) { [weak self] in self?.startPeek() }
         button.image = mascotImage(color: Palette.orange, pose: .stand, frame: 5, pixel: 1.2, extras: false)
         button.imagePosition = .imageOnly
         item.view = button
@@ -1448,8 +1452,34 @@ final class Controller: NSObject, NSTouchBarDelegate {
         statusItem = si
     }
 
-    @objc private func menuShow() { page = .main; present(force: true) }
-    @objc private func menuHide() { dismiss() }
+    @objc private func menuShow() { startPeek() }
+    @objc private func menuHide() { stopPeek(); dismiss() }
+
+    /// Shows your sessions while you're in another app, as if you were in the chat.
+    /// It stays up until you close it, switch app, or go to a Claude chat.
+    private func startPeek() {
+        if currentIsFront { page = .main; present(force: true); render(); return }
+        peeking = true
+        peekFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let rank: (Session) -> (Int, Double) = { s in
+            (s.status.kind == .asking ? 3 : s.status.kind == .busy ? 2 : s.status.kind == .done ? 1 : 0,
+             max(s.promptAt, self.tappedAt[s.tty] ?? 0, s.at))
+        }
+        peekTTY = sessions.max { rank($0) < rank($1) }?.tty
+        current = sessions.first { $0.tty == peekTTY }
+        page = current == nil ? .sessions : .main
+        present(force: true)
+        render()
+        refresh()
+    }
+
+    private func stopPeek() {
+        guard peeking else { return }
+        peeking = false
+        peekTTY = nil
+        if !currentIsFront { current = nil }
+        if alert == nil && current == nil { dismiss() } else { render() }
+    }
     @objc private func quit() { dismiss(); NSApp.terminate(nil) }
 
     /// Opens the config file, creating it from the example first if there isn't one.
@@ -1501,6 +1531,8 @@ final class Controller: NSObject, NSTouchBarDelegate {
         guard shown else { return }
         NSTouchBar.dismissSystemModalTouchBar(bar)
         shown = false
+        // macOS drops the Control Strip button after a system-modal bar closes; put it back.
+        setControlStripPresence?(trayID.rawValue as CFString, true)
         page = .main
     }
 
@@ -1598,6 +1630,12 @@ final class Controller: NSObject, NSTouchBarDelegate {
             }
         }
         currentIsFront = current != nil
+        if currentIsFront || (peeking && front != peekFront) { peeking = false; peekTTY = nil }
+        if peeking {
+            current = sessions.first { $0.tty == peekTTY } ?? sessions.max { $0.at < $1.at }
+            peekTTY = current?.tty
+            if current == nil && page == .main { page = .sessions }
+        }
         if demoMode { current = sessions.first; currentIsFront = true }
         if let start = Demo.tourStart { page = Demo.tourPage(now - start) }
         if CommandLine.arguments.contains("--preview"), current == nil {
@@ -1620,7 +1658,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
         let live = Set(sessions.map(\.tty))
         lastKinds = lastKinds.filter { live.contains($0.key) }
 
-        if alert != nil || current != nil {
+        if alert != nil || current != nil || peeking {
             present()
         } else {
             dismiss()
@@ -1629,7 +1667,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
     }
 
     private func updateAlerts(now: Double) {
-        func isWatched(_ s: Session) -> Bool { currentIsFront && current?.tty == s.tty }
+        func isWatched(_ s: Session) -> Bool { (currentIsFront || peeking) && current?.tty == s.tty }
 
         for s in sessions {
             let before = lastKinds[s.tty]
@@ -1656,8 +1694,8 @@ final class Controller: NSObject, NSTouchBarDelegate {
 
     /// Keys for the session you're looking at go to the front app, so they act on what you see.
     private func sendToCurrent(_ key: Key) {
-        guard currentIsFront, !demoMode else { return }
-        key.post()
+        guard !demoMode else { return }
+        if currentIsFront { key.post() } else if peeking, let c = current { deliver([key], to: c) }
     }
 
     /// Keys for a specific session (alerts).
@@ -1689,7 +1727,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
     /// Runs one of your buttons from the config file.
     private func runCustom(_ b: CustomButton) {
         if let text = b.send {
-            if let c = current, currentIsFront {
+            if let c = current, currentIsFront || peeking {
                 deliver([.text(text)] + (b.enter ? [.enter] : []), to: c)
             }
         }
@@ -1857,7 +1895,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
     private func dismissAlert() {
         if let a = alert { dismissed.insert(a.alertKey); doneUntil[a.tty] = nil }
         alert = nil
-        if current == nil { dismiss() }
+        if current == nil && !peeking { dismiss() }
         render()
     }
 
@@ -1969,6 +2007,16 @@ final class Controller: NSObject, NSTouchBarDelegate {
                 } else {
                     names = [left, "status", "allow", "always", "deny"]
                 }
+            case .main where peeking:
+                // No room for everything: close and open-in-app replace transcript and keys.
+                var items = config.mainItems.filter { $0 != "transcript" && $0 != "keys" }
+                if let i = items.firstIndex(of: "status") { items.insert("open", at: i + 1) } else { items.append("open") }
+                names = ["peekClose"] + items.map { item in
+                    if item == "model" { return "modelSwitch" }
+                    if item.hasPrefix("button:"),
+                       let i = config.buttons.firstIndex(where: { $0.label == item.dropFirst(7) }) { return "custom.\(i)" }
+                    return item
+                }
             case .main:
                 names = [left] + config.mainItems.map { item in
                     if item == "model" { return "modelSwitch" }
@@ -1981,7 +2029,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
             case .keys:
                 names = ["back", "keyList"]
             case .sessions:
-                names = ["back", "sessionList"]
+                names = (peeking ? ["peekClose"] : []) + ["back", "sessionList"]
             case .models:
                 names = ["back", "modelList"]
             case .effort:
@@ -2043,7 +2091,14 @@ final class Controller: NSObject, NSTouchBarDelegate {
             let b = ActionButton(background: Palette.chip) { [weak self] in
                 guard let self, let s = self.sessions.first(where: { $0.tty == tty }) else { return }
                 self.page = .main
-                self.focus(s)
+                if self.peeking {
+                    self.peekTTY = s.tty
+                    self.tappedAt[s.tty] = Date().timeIntervalSince1970
+                    self.current = s
+                    self.render()
+                } else {
+                    self.focus(s)
+                }
             }
             b.imagePosition = .imageLeading
             stripButtons[tty] = b
@@ -2068,6 +2123,16 @@ final class Controller: NSObject, NSTouchBarDelegate {
             b.imageHugsTitle = true
             brandButton = b
             item.view = b
+        case "peekClose":
+            let b = ActionButton(symbol: "xmark", tint: Palette.textSoft, width: 44) { [weak self] in self?.stopPeek() }
+            item.view = b
+        case "open":
+            item.view = ActionButton(symbol: "arrow.up.forward.app", tint: Palette.text,
+                                     background: Palette.orangeDeep, width: 52) { [weak self] in
+                guard let self, let c = self.current else { return }
+                self.stopPeek()
+                self.focus(c)
+            }
         case "back":
             let title = attributed([("‹ ", Palette.textSoft, .systemFont(ofSize: 18, weight: .medium))])
             let b = ActionButton(attributedTitle: title, background: nil) { [weak self] in self?.setPage(.main) }
