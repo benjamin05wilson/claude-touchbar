@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>local.claudetouchbar</string>
+  <key>CFBundleName</key><string>ClaudeTouchBar</string>
+  <key>CFBundleExecutable</key><string>ClaudeTouchBar</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>2.0</string>
+  <key>CFBundleVersion</key><string>2</string>
+  <key>LSMinimumSystemVersion</key><string>10.15</string>
+  <key>LSUIElement</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>ClaudeTouchBar asks Terminal and iTerm2 which tab is in front, so it shows controls for the Claude session you are looking at.</string>
+</dict>
+</plist>

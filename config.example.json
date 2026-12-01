@@ -1,0 +1,39 @@
+// ClaudeTouchBar config. Every key is optional; delete what you don't change.
+// Saved changes apply straight away (the app restarts itself).
+{
+  // Accent colour for the mascot, highlights and buttons.
+  "accent": "#D97757",
+
+  // The main bar, left to right, after the mascot. Items:
+  //   usage, status, sessions, stop, mode, transcript, commands, keys, model, button:<label>
+  "main": ["usage", "status", "sessions", "stop", "mode", "transcript", "commands", "keys", "model"],
+
+  // Width of the status pill on the main bar (200-700).
+  "statusWidth": 412,
+
+  // Your own buttons. They appear first on the "/" page, or on the main bar via "button:<label>".
+  //   send:  text typed into the session (then Enter, unless "enter": false)
+  //   shell: command run in the session's folder (login shell)
+  //   symbol: any SF Symbol name
+  "buttons": [
+    { "label": "Run tests", "symbol": "checkmark.seal", "send": "run the tests and fix any failures" },
+    { "label": "Commit", "symbol": "arrow.up.circle", "send": "commit this work with a clear message" },
+    { "label": "Open folder", "symbol": "folder", "shell": "open ." }
+  ],
+
+  // Slash commands on the "/" page.
+  "commands": ["clear", "compact", "model", "context", "cost", "resume", "rewind", "memory",
+               "review", "init", "agents", "mcp", "config", "status", "doctor", "help", "exit"],
+
+  // Models on the model page, as [name, id]. null draws an "Older" divider.
+  // Leave this out to use the built-in list.
+  // "models": [["Opus 5.5", "claude-opus-5-5"], ["Sonnet 5.5", "claude-sonnet-5-5"], null, ["Haiku 5.5", "claude-haiku-5-5"]],
+
+  // Pop up alerts from other sessions (approvals, questions, long tasks finishing).
+  "alerts": true,
+  // Only announce "Done" for turns that took at least this long.
+  "doneAlertSeconds": 20,
+
+  // Scroll Claude's latest message across the status pill.
+  "ticker": true
+}
