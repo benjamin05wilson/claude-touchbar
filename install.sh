@@ -19,7 +19,7 @@ fail() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 [ "$(uname)" = "Darwin" ] || fail "ClaudeTouchBar is for macOS."
 command -v swiftc >/dev/null 2>&1 || fail "Swift isn't installed. Run: xcode-select --install"
 command -v jq >/dev/null 2>&1 || fail "jq isn't installed (macOS 15+ includes it). Run: brew install jq"
-if ! ioreg -c AppleEmbeddedOSSupportHost 2>/dev/null | grep -q AppleEmbeddedOSSupportHost; then
+if ! ioreg -l 2>/dev/null | grep -q -E 'TouchBarUserDevice|AppleEmbeddedOSSupportHost'; then
   say "This Mac doesn't seem to have a Touch Bar. Installing anyway."
 fi
 
