@@ -152,6 +152,39 @@ let tmuxPath: String? = {
         .first { FileManager.default.isExecutableFile(atPath: $0) }
 }()
 
+/// Brings a window forward by picking it from the app's Window menu. Unlike AppleScript or
+/// AXRaise, this also switches to the window's desktop (Space) when it's on another one.
+func raiseViaWindowMenu(app bundleID: String, title: String) {
+    guard AXIsProcessTrusted(),
+          let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return }
+    // Titles read "user — ✳ tab title — running command — size". The spinner glyph and the
+    // command change all the time, so compare just the tab title, without symbols.
+    func key(_ t: String) -> String {
+        let parts = t.components(separatedBy: " — ")
+        let part = parts.count >= 3 ? parts[1] : t
+        return String(String.UnicodeScalarView(part.unicodeScalars.filter {
+            !(0x2190...0x2BFF).contains($0.value) && !$0.properties.isWhitespace }))
+    }
+    let want = key(title)
+    func attr(_ e: AXUIElement, _ a: String) -> AnyObject? {
+        var v: AnyObject?
+        AXUIElementCopyAttributeValue(e, a as CFString, &v)
+        return v
+    }
+    let ax = AXUIElementCreateApplication(running.processIdentifier)
+    guard let bar = attr(ax, kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return }
+    for top in (attr(bar as! AXUIElement, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+        guard (attr(top, kAXTitleAttribute) as? String) == "Window" else { continue }
+        for menu in (attr(top, kAXChildrenAttribute) as? [AXUIElement]) ?? [] {
+            for item in (attr(menu, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+            where key(attr(item, kAXTitleAttribute) as? String ?? "") == want {
+                AXUIElementPerformAction(item, kAXPressAction as CFString)
+                return
+            }
+        }
+    }
+}
+
 /// Runs AppleScript through osascript, so it is safe off the main thread and can't stall the bar.
 @discardableResult
 func appleScript(_ source: String) -> String? {
@@ -1415,6 +1448,11 @@ final class Controller: NSObject, NSTouchBarDelegate {
         // Lets scripts and hotkey tools open the peek: post "local.claudetouchbar.peek".
         DistributedNotificationCenter.default().addObserver(forName: .init("local.claudetouchbar.peek"),
                                                             object: nil, queue: .main) { [weak self] _ in self?.startPeek() }
+        // Same as tapping a session chip: post "local.claudetouchbar.select" with the session's tty as object.
+        DistributedNotificationCenter.default().addObserver(forName: .init("local.claudetouchbar.select"),
+                                                            object: nil, queue: .main) { [weak self] n in
+            if let tty = n.object as? String { self?.select(tty) }
+        }
 
         Timer.scheduledTimer(withTimeInterval: Demo.tourStart == nil ? 1.0 : 0.2, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.animate() }
@@ -1850,22 +1888,24 @@ final class Controller: NSObject, NSTouchBarDelegate {
                 let tab = "/dev/" + (s.tmuxClient ?? s.tty)
                 switch app {
                 case terminalID:
-                    appleScript("""
+                    let name = appleScript("""
                         tell application id "\(terminalID)"
                           repeat with w in windows
                             repeat with t in tabs of w
                               if tty of t is "\(tab)" then
                                 set selected of t to true
                                 set index of w to 1
+                                set frontmost of w to true
                                 activate
-                                return
+                                return name of w
                               end if
                             end repeat
                           end repeat
                         end tell
                         """)
+                    if let name { raiseViaWindowMenu(app: terminalID, title: name) }
                 case itermID:
-                    appleScript("""
+                    let name = appleScript("""
                         tell application id "\(itermID)"
                           repeat with w in windows
                             repeat with t in tabs of w
@@ -1875,13 +1915,14 @@ final class Controller: NSObject, NSTouchBarDelegate {
                                   tell t to select
                                   tell ss to select
                                   activate
-                                  return
+                                  return name of w
                                 end if
                               end repeat
                             end repeat
                           end repeat
                         end tell
                         """)
+                    if let name { raiseViaWindowMenu(app: itermID, title: name) }
                 default:
                     DispatchQueue.main.async {
                         if let app { NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.activate() }
@@ -2089,7 +2130,18 @@ final class Controller: NSObject, NSTouchBarDelegate {
         for s in sessions {
             let tty = s.tty
             let b = ActionButton(background: Palette.chip) { [weak self] in
-                guard let self, let s = self.sessions.first(where: { $0.tty == tty }) else { return }
+                self?.select(tty)
+            }
+            b.imagePosition = .imageLeading
+            stripButtons[tty] = b
+            strip.addArrangedSubview(b)
+        }
+        layout()
+    }
+
+    /// A session chip was tapped: show it while peeking, otherwise bring it on screen.
+    private func select(_ tty: String) {
+                guard let s = self.sessions.first(where: { $0.tty == tty }) else { return }
                 self.page = .main
                 if self.peeking {
                     self.peekTTY = s.tty
@@ -2099,12 +2151,6 @@ final class Controller: NSObject, NSTouchBarDelegate {
                 } else {
                     self.focus(s)
                 }
-            }
-            b.imagePosition = .imageLeading
-            stripButtons[tty] = b
-            strip.addArrangedSubview(b)
-        }
-        layout()
     }
 
     // MARK: Touch Bar items
