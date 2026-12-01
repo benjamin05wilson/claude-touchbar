@@ -45,7 +45,7 @@ It needs a Mac with a Touch Bar on macOS 11 or later (built and tested on macOS 
 ## Install
 
 ```sh
-git clone https://github.com/OWNER/claude-touchbar.git
+git clone https://github.com/benjamin05wilson/claude-touchbar.git
 cd claude-touchbar && ./install.sh
 ```
 

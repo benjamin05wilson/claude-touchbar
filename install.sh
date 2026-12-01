@@ -1,6 +1,6 @@
 #!/bin/sh
 # ClaudeTouchBar installer.
-#   curl -fsSL https://raw.githubusercontent.com/OWNER/claude-touchbar/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/benjamin05wilson/claude-touchbar/main/install.sh | sh
 # or, from a clone:  ./install.sh
 #
 # Builds the app, makes a local code-signing certificate (so macOS keeps its Accessibility
@@ -8,7 +8,7 @@
 # Safe to run again to update. Backs up ~/.claude/settings.json first. Undo with ./uninstall.sh.
 set -e
 
-REPO="${CLAUDE_TOUCHBAR_REPO:-https://github.com/OWNER/claude-touchbar.git}"
+REPO="${CLAUDE_TOUCHBAR_REPO:-https://github.com/benjamin05wilson/claude-touchbar.git}"
 TB="$HOME/.claude/touchbar"
 SETTINGS="$HOME/.claude/settings.json"
 CERT="ClaudeTouchBar Local"
