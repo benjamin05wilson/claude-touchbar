@@ -665,8 +665,76 @@ private struct TmuxClient { let socket: String; let pid: Int; let tty: String; l
 let demoMode = CommandLine.arguments.contains { $0.hasPrefix("--demo") }
 
 /// Made-up sessions for screenshots: `--demo`, `--demo-alert`, `--demo-question`.
+/// `--demo-tour=<epoch>` plays a scripted story starting at that time, for recording a video.
 enum Demo {
+    static let tourStart: Double? = CommandLine.arguments
+        .first { $0.hasPrefix("--demo-tour=") }.flatMap { Double($0.dropFirst(12)) }
+
+    /// The page the tour shows at time t.
+    static func tourPage(_ t: Double) -> Controller.Page {
+        switch t {
+        case 19..<23: return .sessions
+        case 23..<26.5: return .models
+        case 26.5..<29: return .effort
+        default: return .main
+        }
+    }
+
+    static func tour(now: Double, start: Double) -> [Session] {
+        let t = now - start
+        let tt = min(max(t, 0), 33)
+        var line: [String: Any] = [:]
+        line["context_window"] = ["used_percentage": 22.0 + tt * 0.6]
+        let added: Int = 120 + Int(tt * 6.5), removed: Int = 14 + Int(tt * 0.9)
+        line["cost"] = ["total_cost_usd": 1.12 + tt * 0.031, "total_lines_added": added, "total_lines_removed": removed] as [String: Any]
+        line["model"] = t >= 26 ? ["display_name": "Sonnet 5.5", "id": "claude-sonnet-5-5"]
+                                : ["display_name": "Opus 5.5", "id": "claude-opus-5-5"]
+        line["effort"] = ["level": t >= 28.6 ? "high" : "medium"]
+        line["rate_limits"] = ["seven_day": ["used_percentage": 23.0]]
+        func make(_ tty: String, _ name: String, _ state: [String: Any], said: String? = nil,
+                  pr: PRInfo? = nil, bg: [BackgroundTask] = []) -> Session {
+            var s = Session(tty: tty)
+            s.app = terminalID
+            s.cwd = "/Users/you/code/" + name
+            s.status = Status(state: state, line: line, name: name, now: now, background: bg, said: said)
+            s.at = state["at"] as? Double ?? now
+            s.pr = pr
+            return s
+        }
+        let since = start - 41
+        var main: [String: Any] = ["event": "PostToolUse", "mode": "acceptEdits", "since": since, "at": now - 1]
+        var said = "I'll add a ticker that scrolls my latest message under the status, so you can follow along from any app."
+        switch t {
+        case ..<3: break
+        case 3..<6: main["event"] = "PreToolUse"; main["tool"] = "Edit"; main["detail"] = "Sources/StatusPill.swift"
+        case 6..<29: main["event"] = "PreToolUse"; main["tool"] = "Bash"; main["detail"] = "swift build -c release"
+            said = "Building the app to check the ticker renders on the bar."
+        default: main["event"] = "Stop"; main["at"] = start + 29
+            said = "Done. The ticker scrolls under the status, tests pass, and PR #42 is green."
+        }
+        var other: [String: Any] = ["event": "PostToolUse", "since": start - 20, "at": now - 1]
+        switch t {
+        case 9..<12.8:
+            other = ["event": "PermissionRequest", "tool": "Bash", "detail": "npm test -- --coverage", "since": start - 20, "at": start + 9]
+        case 14..<17.8:
+            other = ["event": "PreToolUse", "tool": "AskUserQuestion", "since": start - 20, "at": start + 14,
+                     "questions": [["q": "Which database should the cache use?", "h": "Database", "multi": false,
+                                    "options": ["Redis", "SQLite", "In memory"]]]]
+        default: break
+        }
+        return [
+            make("demo1", "touchbar-app", main, said: said,
+                 pr: PRInfo(number: 42, url: "", state: "OPEN", checks: t >= 29 ? .passing : .pending)),
+            make("demo2", "api-server", other, said: "Running the test suite with coverage."),
+            make("demo3", "docs-site", ["event": "Stop", "since": now - 300, "at": now - 60],
+                 said: "Rebuilt the docs and fixed three broken links."),
+            make("demo4", "data-pipeline", ["event": "Stop", "since": now - 900, "at": now - 800],
+                 bg: [BackgroundTask(isAgent: true, label: "Explore: find slow queries", started: now - 95)]),
+        ]
+    }
+
     static func sessions(now: Double) -> [Session] {
+        if let start = tourStart { return tour(now: now, start: start) }
         let args = CommandLine.arguments
         let line: [String: Any] = [
             "context_window": ["used_percentage": 38.0],
@@ -1341,7 +1409,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
         installControlStripButton()
         installMenuBarItem()
 
-        Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.refresh() }
+        Timer.scheduledTimer(withTimeInterval: Demo.tourStart == nil ? 1.0 : 0.2, repeats: true) { [weak self] _ in self?.refresh() }
         Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.animate() }
         refresh()
     }
@@ -1531,6 +1599,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
         }
         currentIsFront = current != nil
         if demoMode { current = sessions.first; currentIsFront = true }
+        if let start = Demo.tourStart { page = Demo.tourPage(now - start) }
         if CommandLine.arguments.contains("--preview"), current == nil {
             // For screenshots: show a busy session (or any) even when no terminal is in front.
             current = sessions.first { $0.status.kind == .busy } ?? sessions.first
@@ -1578,7 +1647,7 @@ final class Controller: NSObject, NSTouchBarDelegate {
             .max { $0.at < $1.at }
 
         alert = config.alerts ? (asking ?? done) : nil
-        if demoMode && !CommandLine.arguments.contains(where: { $0 == "--demo-alert" || $0 == "--demo-question" }) { alert = nil }
+        if demoMode, Demo.tourStart == nil, !CommandLine.arguments.contains(where: { $0 == "--demo-alert" || $0 == "--demo-question" }) { alert = nil }
         alertIsDone = asking == nil && done != nil
         doneUntil = doneUntil.filter { $0.value > now }
     }
